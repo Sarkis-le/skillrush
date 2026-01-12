@@ -1,39 +1,70 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 function getTelegram() {
   if (typeof window === "undefined") return null;
   return window.Telegram?.WebApp || null;
 }
 
+async function waitForTelegram(maxMs = 1500) {
+  const start = Date.now();
+  while (Date.now() - start < maxMs) {
+    const tg = getTelegram();
+    if (tg) return tg;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+}
+
 export default function Home() {
   const [ready, setReady] = useState(false);
+  const [isInTelegram, setIsInTelegram] = useState(false);
+
   const [initData, setInitData] = useState("");
   const [playerName, setPlayerName] = useState("Player");
+
   const [screen, setScreen] = useState("home"); // home | game | result | leaderboard
   const [lastScore, setLastScore] = useState(0);
+
   const [period, setPeriod] = useState("daily");
   const [board, setBoard] = useState([]);
 
+  // Init Telegram (attend que window.Telegram.WebApp arrive vraiment)
   useEffect(() => {
-    const tg = getTelegram();
-    if (tg) {
-      tg.ready();
-      tg.expand();
-      setInitData(tg.initData || "");
-      const u = tg.initDataUnsafe?.user;
-      setPlayerName(u?.username || u?.first_name || "Player");
-    }
-    setReady(true);
+    let alive = true;
+
+    (async () => {
+      const tg = await waitForTelegram();
+      if (!alive) return;
+
+      if (tg) {
+        setIsInTelegram(true);
+
+        try {
+          tg.ready();
+          tg.expand();
+        } catch {}
+
+        const data = tg.initData || "";
+        setInitData(data);
+
+        const u = tg.initDataUnsafe?.user;
+        setPlayerName(u?.username || u?.first_name || "Player");
+      } else {
+        setIsInTelegram(false);
+      }
+
+      setReady(true);
+    })();
+
+    return () => {
+      alive = false;
+    };
   }, []);
 
-  const isInTelegram = useMemo(() => !!getTelegram(), [ready]);
-
   async function submitScore(score) {
-    // En local hors Telegram, pas d'initData => l’API refusera (normal)
-    // Donc on autorise un mode test : si pas Telegram, on enregistre un score "fake" via endpoint test
-    // (On va plutôt faire simple : si pas Telegram -> pas d’envoi, mais on peut quand même jouer)
+    // Hors Telegram : pas d'envoi
     if (!initData) return false;
 
     try {
@@ -43,16 +74,31 @@ export default function Home() {
         body: JSON.stringify({ initData, score }),
       });
       const j = await r.json();
-      return j.ok;
+      return !!j.ok;
     } catch {
       return false;
     }
   }
 
   async function loadBoard(p) {
-    const r = await fetch(`/api/leaderboard?period=${encodeURIComponent(p)}`);
-    const j = await r.json();
-    if (j.ok) setBoard(j.rows || []);
+    try {
+      const r = await fetch(`/api/leaderboard?period=${encodeURIComponent(p)}`);
+      const j = await r.json();
+      if (j.ok) setBoard(j.rows || []);
+    } catch {
+      setBoard([]);
+    }
+  }
+
+  if (!ready) {
+    return (
+      <div style={{ padding: 16, maxWidth: 520, margin: "0 auto" }}>
+        <h1 style={{ marginTop: 8 }}>SkillRush</h1>
+        <div style={{ padding: 12, border: "1px solid #ddd", borderRadius: 12, opacity: 0.8 }}>
+          Chargement…
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -72,9 +118,17 @@ export default function Home() {
       {screen === "home" && (
         <>
           <div style={{ padding: 12, borderRadius: 12, border: "1px solid #ddd" }}>
-            <div><b>Joueur :</b> {playerName}</div>
+            <div>
+              <b>Joueur :</b> {playerName}
+            </div>
             <div style={{ marginTop: 8, fontSize: 14, opacity: 0.75 }}>
               +2 si tu tapes vert, -1 si tu tapes rouge. 60 secondes.
+            </div>
+
+            {/* Debug léger (tu peux supprimer) */}
+            <div style={{ marginTop: 8, fontSize: 12, opacity: 0.5 }}>
+              {isInTelegram ? "✅ Telegram détecté" : "🌐 Navigateur"}
+              {isInTelegram && initData ? " · initData OK" : ""}
             </div>
           </div>
 
@@ -214,7 +268,9 @@ export default function Home() {
                     borderTop: i === 0 ? "none" : "1px solid #eee",
                   }}
                 >
-                  <div><b>#{i + 1}</b> {r.name}</div>
+                  <div>
+                    <b>#{i + 1}</b> {r.name}
+                  </div>
                   <div style={{ fontWeight: 900 }}>{r.best_score}</div>
                 </div>
               ))
@@ -270,8 +326,12 @@ function Game({ onFinish, onExit }) {
   return (
     <div style={{ marginTop: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
-        <div><b>Temps :</b> {timeLeft}s</div>
-        <div><b>Score :</b> {score}</div>
+        <div>
+          <b>Temps :</b> {timeLeft}s
+        </div>
+        <div>
+          <b>Score :</b> {score}
+        </div>
       </div>
 
       <div
