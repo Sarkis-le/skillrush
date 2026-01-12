@@ -110,7 +110,7 @@ export default function Home() {
 
       {!isInTelegram && (
         <div style={{ padding: 12, border: "1px solid #ccc", borderRadius: 10, marginBottom: 16 }}>
-          <b>Mode navigateur</b> : tu peux jouer, mais les scores ne seront envoyés au classement
+          <b>Mode navigateur</b> : tu peux joue, mais les scores ne seront envoyés au classement
           que quand tu ouvriras la Mini App dans Telegram.
         </div>
       )}
